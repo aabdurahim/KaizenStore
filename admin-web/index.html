@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kaizen Store — Admin</title>
+<style>
+:root{--gold:#ffd45a;--ink:#302b22;--cream:#fffbf1;--muted:#817765}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);font:15px Arial,sans-serif;color:var(--ink)}
+header{padding:26px 5%;background:var(--gold)}header small{letter-spacing:3px;font-weight:bold}
+header h1{margin:8px 0 4px;font-size:30px}.wrap{max-width:1100px;margin:28px auto;padding:0 18px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.card{background:white;border-radius:18px;padding:18px;box-shadow:0 4px 20px #4b390d0d}
+.metric{font-size:28px;font-weight:bold;margin-top:8px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
+input,select,button{padding:11px 13px;border:1px solid #e8dfc9;border-radius:10px;background:white}
+button{background:var(--gold);border:0;font-weight:bold;cursor:pointer}
+table{width:100%;border-collapse:collapse;background:white;border-radius:16px;overflow:hidden}
+th,td{text-align:left;padding:13px;border-bottom:1px solid #f0eadc}th{background:#fff1c9}
+.status{background:#fff1c9;border-radius:20px;padding:5px 9px;font-size:12px}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr)}}
+</style></head>
+<body>
+<header><small>KAIZEN STORE</small><h1>Панель администратора</h1><div>Управление заявками и улучшениями магазина</div></header>
+<div class="wrap">
+<div class="grid">
+ <div class="card">Всего заявок<div class="metric" id="total">—</div></div>
+ <div class="card">Выполнено<div class="metric" id="done">—</div></div>
+ <div class="card">В работе<div class="metric" id="progress">—</div></div>
+ <div class="card">Kaizen-идеи<div class="metric" id="ideas">—</div></div>
+</div>
+<div class="toolbar">
+ <input id="url" placeholder="Supabase Project URL" style="min-width:240px">
+ <input id="key" placeholder="Supabase anon key" style="min-width:240px">
+ <button onclick="connect()">Подключиться</button>
+ <button onclick="loadDemo()">Демо-данные</button>
+</div>
+<div class="card" style="padding:0;overflow:auto">
+<table><thead><tr><<th>№</th>
+ <th>Обращение</th>
+ <th>Тип</th>
+ <th>Категория</th>
+ <th>Статус</th>
+ <th>Исполнитель</th>
+ <th>Действие</th></tr></thead>
+<tbody id="rows"><tr><td colspan="7">Подключите Supabase или загрузите демо-данные.</td></tr></tbody></table>
+</div>
+<p style="color:var(--muted);font-size:12px">Учебный интерфейс. Для реальной эксплуатации настройте Supabase Auth и RLS-политики по ролям.</p>
+</div>
+<script>
+let data=[];
+function render(){
+ document.getElementById('total').textContent=data.length;
+ document.getElementById('done').textContent=data.filter(x=>['done','closed'].includes(x.status)).length;
+ document.getElementById('progress').textContent=data.filter(x=>['assigned','in_progress'].includes(x.status)).length;
+ document.getElementById('ideas').textContent=data.filter(x=>x.kind==='idea').length;
+ document.getElementById('rows').innerHTML=data.map(x=>`<tr><td>#${x.id}</td><td><b>${esc(x.title)}</b><br><small>${esc(x.description||'')}</small></td><td>${x.kind==='idea'?'Kaizen-идея':'Проблема'}</td><td>${esc(x.category||'')}</td><td><span class="status">${esc(x.status)}</span></td>
+
+<td>
+<select onchange="assignExecutor(${x.id},this.value)">
+<option value="">Выбрать...</option>
+<option value="Сотрудник 1" ${x.assignee_name==='Сотрудник 1'?'selected':''}>Сотрудник 1</option>
+<option value="Сотрудник 2" ${x.assignee_name==='Сотрудник 2'?'selected':''}>Сотрудник 2</option>
+<option value="Администратор" ${x.assignee_name==='Администратор'?'selected':''}>Администратор</option>
+</select>
+</td>
+
+<td><select onchange="changeStatus(${x.id},this.value)"><option value="">Изменить…</option><option value="review">На рассмотрении</option><option value="assigned">Назначен</option><option value="in_progress">В работе</option><option value="check">На проверке</option><option value="done">Выполнена</option><option value="rejected">Отклонена</option></select></td></tr>`).join('');
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function loadDemo(){data=[
+{id:1001,title:'Перепутан размер в заказе',description:'Проверить комплектацию',kind:'problem',category:'Заказы',status:'in_progress'},
+{id:1002,title:'Маркировка по размерам',description:'Цветные метки для размеров',kind:'idea',category:'Склад',status:'review'},
+{id:1003,title:'Проверить остатки джинсов',description:'Расхождение остатков',kind:'problem',category:'Склад',status:'new'}];render();}
+async function connect(){
+ const u=document.getElementById('url').value.replace(/\/$/,'');
+ const k=document.getElementById('key').value;
+ if(!u||!k){alert('Введите URL и anon key');return}
+ try{
+  const r=await fetch(u+'/rest/v1/requests?select=*&order=created_at.desc',{headers:{apikey:k,Authorization:'Bearer '+k}});
+  if(!r.ok)throw new Error('HTTP '+r.status+' — проверьте таблицу и RLS');
+  data=await r.json();render();window.sb={u,k};
+ }catch(e){alert('Не удалось подключиться: '+e.message)}
+}
+async function assignExecutor(id, name) {
+    if (!name) return;
+
+    if (!window.sb) {
+        alert('Сначала подключитесь к Supabase.');
+        return;
+    }
+
+    const {u, k} = window.sb;
+
+    try {
+        const r = await fetch(
+            u + '/rest/v1/requests?id=eq.' + id,
+            {
+                method: 'PATCH',
+                headers: {
+                    apikey: k,
+                    'Content-Type': 'application/json',
+                    Prefer: 'return=minimal'
+                },
+                body: JSON.stringify({
+                    assignee_name: name,
+                    updated_at: new Date().toISOString()
+                })
+            }
+        );
+
+        if (!r.ok) {
+            throw new Error('HTTP ' + r.status);
+        }
+
+        const item = data.find(x => x.id === id);
+        if (item) item.assignee_name = name;
+
+        render();
+        alert('Исполнитель назначен!');
+    } catch (e) {
+        alert('Ошибка назначения: ' + e.message);
+    }
+}
+loadDemo();
+</script></body></html>
